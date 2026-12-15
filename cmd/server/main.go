@@ -28,7 +28,17 @@ func main() {
 	}
 	defer st.Close()
 
-	srv := &http.Server{Addr: cfg.Addr, Handler: api.New(cfg, st), ReadHeaderTimeout: 5 * time.Second}
+	// Timeouts and a header cap so a slow or oversized request cannot hold
+	// connections open (slowloris) on a service the browser can now reach.
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           api.New(cfg, st),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

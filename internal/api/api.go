@@ -20,6 +20,8 @@ var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,79}$`)
 func New(cfg config.Config, st *store.Store) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	// No proxy sits in front of this service, so no forwarding header is trusted.
+	_ = r.SetTrustedProxies(nil)
 	r.Use(gin.Recovery(), cors(cfg.AllowedOrigins), securityHeaders())
 
 	r.GET("/healthz", func(c *gin.Context) {
@@ -30,8 +32,16 @@ func New(cfg config.Config, st *store.Store) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
 
-	pub := r.Group("/api/public", bearer(cfg.Token))
-	pub.GET("/pages/:slug", func(c *gin.Context) {
+	// Every route is /api/v1/public/<action-name>/<params>: a static action name
+	// that says what the call does, then the dynamic part. Keep that pattern for
+	// new endpoints, and update the website's callers (corporate-web-rev
+	// src/server/cms) in the same change.
+	pub := r.Group("/api/v1/public", bearer(cfg.Token))
+
+	// GET /api/v1/public/get-page/:slug - the published payload of one page
+	// ({seo, page, sections, menus, footer, settings}); 404 for an unknown or
+	// disabled page.
+	pub.GET("/get-page/:slug", func(c *gin.Context) {
 		slug := strings.ToLower(c.Param("slug"))
 		if !slugRe.MatchString(slug) {
 			fail(c, http.StatusNotFound, "not_found", "No published page.")
@@ -39,7 +49,9 @@ func New(cfg config.Config, st *store.Store) *gin.Engine {
 		}
 		serve(c, func() ([]byte, error) { return st.Page(c.Request.Context(), slug) })
 	})
-	pub.GET("/site", func(c *gin.Context) {
+
+	// GET /api/v1/public/get-site - site settings, menus and footer.
+	pub.GET("/get-site", func(c *gin.Context) {
 		serve(c, func() ([]byte, error) { return st.Site(c.Request.Context()) })
 	})
 	return r
@@ -67,7 +79,8 @@ func fail(c *gin.Context, status int, code, msg string) {
 func bearer(expected string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		got := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
+		// An empty configured token must never match an empty header.
+		if expected == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
 			fail(c, http.StatusUnauthorized, "unauthorized", "Invalid or missing bearer token.")
 			return
 		}
@@ -79,6 +92,9 @@ func securityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "no-referrer")
+		c.Header("X-Frame-Options", "DENY")
+		c.Header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		c.Header("Cross-Origin-Resource-Policy", "cross-origin")
 		c.Next()
 	}
 }

@@ -10,13 +10,15 @@ CMS dashboard -> sbi-cms-backend -> PostgreSQL -> corporate-web-backend -> corpo
 
 ## Endpoints
 
-All `/api/public/*` routes need `Authorization: Bearer <PUBLIC_API_TOKEN>`.
+All `/api/v1/public/*` routes need `Authorization: Bearer <PUBLIC_API_TOKEN>`.
 
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/healthz` | `{"ok":true}` when the database answers |
-| GET | `/api/public/pages/:slug` | `{"ok":true,"data":{seo, page, sections, menus, footer, settings}}`; 404 for an unknown or disabled page |
-| GET | `/api/public/site` | `{"ok":true,"data":{...}}` site settings, menus, footer |
+| GET | `/api/v1/public/get-page/:slug` | `{"ok":true,"data":{seo, page, sections, menus, footer, settings}}`; 404 for an unknown or disabled page |
+| GET | `/api/v1/public/get-site` | `{"ok":true,"data":{...}}` site settings, menus, footer |
+
+Routes are `/api/v1/public/<action-name>/<params>`: a static action name, then the dynamic part.
 
 The response shape matches the CMS backend's public endpoints, so the website only changes `HOME_CMS_URL`.
 
